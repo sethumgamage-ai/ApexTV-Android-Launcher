@@ -17,13 +17,19 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Verify project structure
+        run: |
+          echo "=== Repository files ==="
+          find . -maxdepth 5 -not -path '*/.git*' | sort
+          test -f app/build.gradle.kts || { echo "ERROR: Missing app/build.gradle.kts! Check that the 'app' folder was uploaded properly."; exit 1; }
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload ApexTv APK
         uses: actions/upload-artifact@v4
