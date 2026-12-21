@@ -17,11 +17,611 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Verify project structure
+      - name: Write ApexTv Android project files
         run: |
-          echo "=== Repository files ==="
-          find . -maxdepth 5 -not -path '*/.git*' | sort
-          test -f app/build.gradle.kts || { echo "ERROR: Missing app/build.gradle.kts! Check that the 'app' folder was uploaded properly."; exit 1; }
+          mkdir -p "$(dirname "settings.gradle.kts")"
+          cat <<'APEXTV_EOF' > "settings.gradle.kts"
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "ApexTv"
+          include(":app")
+          APEXTV_EOF
+          mkdir -p "$(dirname "build.gradle.kts")"
+          cat <<'APEXTV_EOF' > "build.gradle.kts"
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          APEXTV_EOF
+          mkdir -p "$(dirname "gradle.properties")"
+          cat <<'APEXTV_EOF' > "gradle.properties"
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/build.gradle.kts")"
+          cat <<'APEXTV_EOF' > "app/build.gradle.kts"
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.apextv.launcher"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.apextv.launcher"
+                  minSdk = 28 // Android 9+ (covers TCL Google TV models)
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = true
+                      isShrinkResources = true
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt")
+                      )
+                  }
+                  debug {
+                      applicationIdSuffix = ""
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+
+              composeOptions {
+                  kotlinCompilerExtensionVersion = "1.5.14"
+              }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+              implementation("androidx.activity:activity-compose:1.9.2")
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.foundation:foundation")
+              implementation("androidx.compose.animation:animation")
+              implementation("androidx.tv:tv-foundation:1.0.0-alpha11")
+              implementation("androidx.tv:tv-material:1.0.0")
+              implementation("androidx.tvprovider:tvprovider:1.0.0")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+          }
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/AndroidManifest.xml")"
+          cat <<'APEXTV_EOF' > "app/src/main/AndroidManifest.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-feature
+                  android:name="android.software.leanback"
+                  android:required="true" />
+              <uses-feature
+                  android:name="android.hardware.touchscreen"
+                  android:required="false" />
+
+              <!-- List installed TV apps, read local Watch Next, clear idle background apps -->
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+              <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+              <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+
+              <application
+                  android:allowBackup="true"
+                  android:label="ApexTv"
+                  android:banner="@drawable/tv_banner"
+                  android:icon="@drawable/tv_banner"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.ApexTv">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:clearTaskOnLaunch="true"
+                      android:stateNotNeeded="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.HOME" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <!-- Accessibility service for remapping dedicated TCL remote shortcut keys -->
+                  <service
+                      android:name=".RemoteKeyService"
+                      android:exported="true"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/remote_key_service_config" />
+                  </service>
+              </application>
+          </manifest>
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/res/values/themes.xml")"
+          cat <<'APEXTV_EOF' > "app/src/main/res/values/themes.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.ApexTv" parent="android:Theme.DeviceDefault.NoActionBar">
+                  <item name="android:windowBackground">@android:color/black</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowFullscreen">true</item>
+              </style>
+          </resources>
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/res/xml/remote_key_service_config.xml")"
+          cat <<'APEXTV_EOF' > "app/src/main/res/xml/remote_key_service_config.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityFlags="flagRequestFilterKeyEvents"
+              android:canRequestFilterKeyEvents="true"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="100" />
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/res/drawable/tv_banner.xml")"
+          cat <<'APEXTV_EOF' > "app/src/main/res/drawable/tv_banner.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item>
+                  <shape android:shape="rectangle">
+                      <gradient
+                          android:startColor="#0D1522"
+                          android:endColor="#050608"
+                          android:angle="315" />
+                      <corners android:radius="16dp" />
+                  </shape>
+              </item>
+              <item
+                  android:width="32dp"
+                  android:height="32dp"
+                  android:gravity="center">
+                  <shape android:shape="oval">
+                      <solid android:color="#FFFFFF" />
+                  </shape>
+              </item>
+          </layer-list>
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/apextv/launcher/MainActivity.kt")"
+          cat <<'APEXTV_EOF' > "app/src/main/java/com/apextv/launcher/MainActivity.kt"
+          package com.apextv.launcher
+
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.animation.animateColorAsState
+          import androidx.compose.animation.core.animateFloatAsState
+          import androidx.compose.animation.core.spring
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.Image
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.focusable
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.grid.GridCells
+          import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+          import androidx.compose.foundation.lazy.grid.items
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.draw.scale
+          import androidx.compose.ui.focus.onFocusChanged
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.asImageBitmap
+          import androidx.compose.ui.input.key.*
+          import androidx.compose.ui.layout.ContentScale
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.core.graphics.drawable.toBitmap
+          import androidx.tv.material3.Text
+          import java.util.Calendar
+
+          data class AppFolder(val name: String, val appIds: List<String>)
+
+          class MainActivity : ComponentActivity() {
+
+              private val dockPackages = listOf(
+                  "com.apple.atve.androidtv.appletv", // Apple TV
+                  "com.netflix.ninja", // Netflix
+                  "com.amazon.amazonvideo.livingroom", // Prime Video
+                  "com.disney.disneyplus", // Disney+
+                  "com.google.android.youtube.tv", // YouTube
+                  "com.plexapp.android" // Plex
+              )
+
+              private val savedFolders = listOf(
+                  AppFolder(name = "TCL Tools", appIds = listOf("files", "browser", "weather", "photos")),
+                  AppFolder(name = "More Streaming", appIds = listOf("hulu", "peacock", "tubi"))
+              )
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val installedApps = loadTvApps()
+                  val dockApps = dockPackages.mapNotNull { pkg -> installedApps.find { it.packageName == pkg } }
+                  val gridApps = installedApps.filter { app -> dockApps.none { it.packageName == app.packageName } }
+
+                  setContent {
+                      ApexTvLauncherScreen(
+                          dockApps = dockApps,
+                          gridApps = gridApps,
+                          themeMode = "obsidian",
+                          ambientHaloEnabled = true,
+                          showWatchNext = true,
+                          onLaunch = { app -> launchApp(app.packageName) },
+                          onFreeMemory = { MemoryCleaner.clearBackgroundApps(this) }
+                      )
+                  }
+              }
+
+              private fun loadTvApps(): List<TvAppInfo> {
+                  val pm = packageManager
+                  val intent = Intent(Intent.ACTION_MAIN).apply {
+                      addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                  }
+                  return pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                      .map { info ->
+                          // Downsampled 320x180 keeps total banner RAM ~5-6 MB
+                          val banner = info.activityInfo.loadBanner(pm) ?: info.activityInfo.loadIcon(pm)
+                          TvAppInfo(
+                              label = info.loadLabel(pm).toString(),
+                              packageName = info.activityInfo.packageName,
+                              bitmap = banner.toBitmap(width = 320, height = 180)
+                          )
+                      }
+                      .distinctBy { it.packageName }
+                      .sortedBy { it.label.lowercase() }
+              }
+
+              private fun launchApp(packageName: String) {
+                  val launchIntent = packageManager.getLeanbackLaunchIntentForPackage(packageName)
+                      ?: packageManager.getLaunchIntentForPackage(packageName)
+                  launchIntent?.let { startActivity(it) }
+              }
+          }
+
+          data class TvAppInfo(
+              val label: String,
+              val packageName: String,
+              val bitmap: android.graphics.Bitmap
+          )
+
+          private fun resolveSurfaceColor(mode: String): Color {
+              if (mode == "day") return Color(0xFF1A2433)
+              if (mode == "slate") return Color(0xFF151312)
+              if (mode == "obsidian") return Color(0xFF000000)
+              val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+              return when {
+                  hour in 6..17 -> Color(0xFF1A2433)
+                  hour in 18..21 -> Color(0xFF151312)
+                  else -> Color(0xFF000000)
+              }
+          }
+
+          @Composable
+          fun ApexTvLauncherScreen(
+              dockApps: List<TvAppInfo>,
+              gridApps: List<TvAppInfo>,
+              themeMode: String,
+              ambientHaloEnabled: Boolean,
+              showWatchNext: Boolean,
+              onLaunch: (TvAppInfo) -> Unit,
+              onFreeMemory: () -> Unit
+          ) {
+              var focusedApp by remember { mutableStateOf(dockApps.firstOrNull() ?: gridApps.firstOrNull()) }
+              val surfaceColor = resolveSurfaceColor(themeMode)
+              val haloColor by animateColorAsState(
+                  targetValue = if (ambientHaloEnabled) Color(0xFF3B82F6).copy(alpha = 0.24f) else Color.Transparent,
+                  animationSpec = tween(durationMillis = 550),
+                  label = "ambientHalo"
+              )
+
+              Box(
+                  modifier = Modifier
+                      .fillMaxSize()
+                      .background(surfaceColor)
+              ) {
+                  Box(
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .fillMaxHeight(0.65f)
+                          .background(Brush.radialGradient(listOf(haloColor, Color.Transparent)))
+                  )
+
+                  Column(
+                      modifier = Modifier
+                          .fillMaxSize()
+                          .padding(horizontal = 36.dp, vertical = 28.dp)
+                  ) {
+                      Column(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .height(190.dp),
+                          verticalArrangement = Arrangement.Bottom
+                      ) {
+                          Text(
+                              text = focusedApp?.label ?: "ApexTv",
+                              color = Color.White,
+                              fontSize = 44.sp,
+                              fontWeight = FontWeight.SemiBold
+                          )
+                          Spacer(Modifier.height(6.dp))
+                          Text(
+                              text = if (showWatchNext) "4K HDR · Watch Next Ready" else "4K HDR · TCL Google TV",
+                              color = Color.White.copy(alpha = 0.68f),
+                              fontSize = 15.sp
+                          )
+                      }
+
+                      Spacer(Modifier.height(22.dp))
+
+                      Row(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clip(RoundedCornerShape(32.dp))
+                              .background(Color.White.copy(alpha = 0.11f))
+                              .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(32.dp))
+                              .padding(18.dp),
+                          horizontalArrangement = Arrangement.spacedBy(18.dp)
+                      ) {
+                          dockApps.forEach { app ->
+                              TvTile(
+                                  app = app,
+                                  modifier = Modifier.weight(1f),
+                                  showLabelAlways = false,
+                                  onFocus = { focusedApp = app },
+                                  onClick = { onLaunch(app) }
+                              )
+                          }
+                      }
+
+                      Spacer(Modifier.height(28.dp))
+
+                      LazyVerticalGrid(
+                          columns = GridCells.Fixed(6),
+                          horizontalArrangement = Arrangement.spacedBy(18.dp),
+                          verticalArrangement = Arrangement.spacedBy(20.dp),
+                          modifier = Modifier.fillMaxSize()
+                      ) {
+                          items(gridApps, key = { it.packageName }) { app ->
+                              TvTile(
+                                  app = app,
+                                  modifier = Modifier.fillMaxWidth(),
+                                  showLabelAlways = false,
+                                  onFocus = { focusedApp = app },
+                                  onClick = { onLaunch(app) }
+                              )
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun TvTile(
+              app: TvAppInfo,
+              modifier: Modifier = Modifier,
+              showLabelAlways: Boolean,
+              onFocus: () -> Unit,
+              onClick: () -> Unit
+          ) {
+              var focused by remember { mutableStateOf(false) }
+              val scale by animateFloatAsState(
+                  targetValue = if (focused) 1.09f else 1f,
+                  animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                  label = "tvTileScale"
+              )
+
+              Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                  Box(
+                      modifier = Modifier
+                          .aspectRatio(16f / 10f)
+                          .fillMaxWidth()
+                          .scale(scale)
+                          .clip(RoundedCornerShape(22.dp))
+                          .border(
+                              width = if (focused) 2.5.dp else 0.dp,
+                              color = if (focused) Color.White else Color.Transparent,
+                              shape = RoundedCornerShape(22.dp)
+                          )
+                          .onFocusChanged {
+                              focused = it.isFocused
+                              if (it.isFocused) onFocus()
+                          }
+                          .onKeyEvent { event ->
+                              if (event.type == KeyEventType.KeyUp &&
+                                  (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                              ) {
+                                  onClick()
+                                  true
+                              } else false
+                          }
+                          .focusable()
+                          .clickable { onClick() }
+                  ) {
+                      Image(
+                          bitmap = app.bitmap.asImageBitmap(),
+                          contentDescription = app.label,
+                          contentScale = ContentScale.Crop,
+                          modifier = Modifier.fillMaxSize()
+                      )
+                  }
+                  if (showLabelAlways || focused) {
+                      Spacer(Modifier.height(8.dp))
+                      Text(
+                          text = app.label,
+                          color = Color.White.copy(alpha = if (focused) 1f else 0.65f),
+                          fontSize = 13.sp,
+                          maxLines = 1
+                      )
+                  }
+              }
+          }
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/apextv/launcher/RemoteKeyService.kt")"
+          cat <<'APEXTV_EOF' > "app/src/main/java/com/apextv/launcher/RemoteKeyService.kt"
+          package com.apextv.launcher
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Intent
+          import android.view.KeyEvent
+          import android.view.accessibility.AccessibilityEvent
+
+          class RemoteKeyService : AccessibilityService() {
+
+              private val bindings = mapOf(
+                  KeyEvent.KEYCODE_BUTTON_1 to Pair("app", "com.plexapp.android"), // Netflix Key
+                  KeyEvent.KEYCODE_BUTTON_2 to Pair("action", "control-center"), // Prime Key
+                  KeyEvent.KEYCODE_BUTTON_3 to Pair("app", "com.google.android.youtube.tv"), // YouTube Key
+                  KeyEvent.KEYCODE_GUIDE to Pair("action", "nightstand"), // TCL Channel Key
+                  KeyEvent.KEYCODE_BUTTON_4 to Pair("action", "ram-clean") // Sponsor / Extra Key
+              )
+
+              override fun onKeyEvent(event: KeyEvent): Boolean {
+                  if (event.action != KeyEvent.ACTION_DOWN) return false
+                  val target = bindings[event.keyCode] ?: return false
+
+                  when (target.first) {
+                      "app" -> {
+                          val intent = packageManager.getLeanbackLaunchIntentForPackage(target.second)
+                              ?: packageManager.getLaunchIntentForPackage(target.second)
+                          intent?.let {
+                              it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                              startActivity(it)
+                          }
+                      }
+                      "action" -> when (target.second) {
+                          "ram-clean" -> MemoryCleaner.clearBackgroundApps(this)
+                      }
+                  }
+                  return true
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+              override fun onInterrupt() = Unit
+          }
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/apextv/launcher/MemoryCleaner.kt")"
+          cat <<'APEXTV_EOF' > "app/src/main/java/com/apextv/launcher/MemoryCleaner.kt"
+          package com.apextv.launcher
+
+          import android.app.ActivityManager
+          import android.content.Context
+
+          data class RamSnapshot(val usedMb: Long, val totalMb: Long, val killedCount: Int)
+
+          object MemoryCleaner {
+              fun snapshot(context: Context): RamSnapshot {
+                  val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                  val info = ActivityManager.MemoryInfo()
+                  am.getMemoryInfo(info)
+                  val totalMb = info.totalMem / (1024 * 1024)
+                  val availMb = info.availMem / (1024 * 1024)
+                  return RamSnapshot(usedMb = totalMb - availMb, totalMb = totalMb, killedCount = 0)
+              }
+
+              fun clearBackgroundApps(context: Context): RamSnapshot {
+                  val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                  val pm = context.packageManager
+                  val selfPkg = context.packageName
+                  var killed = 0
+                  pm.getInstalledApplications(0).forEach { app ->
+                      if (app.packageName != selfPkg && app.packageName.startsWith("com.")) {
+                          am.killBackgroundProcesses(app.packageName)
+                          killed++
+                      }
+                  }
+                  return snapshot(context).copy(killedCount = killed)
+              }
+          }
+          APEXTV_EOF
+          mkdir -p "$(dirname "app/src/main/java/com/apextv/launcher/WatchNextRepository.kt")"
+          cat <<'APEXTV_EOF' > "app/src/main/java/com/apextv/launcher/WatchNextRepository.kt"
+          package com.apextv.launcher
+
+          import android.content.Context
+          import androidx.tvprovider.media.tv.TvContractCompat
+
+          data class LocalWatchNextItem(
+              val title: String,
+              val lastPositionMs: Int,
+              val durationMs: Int,
+              val intentUri: String
+          )
+
+          object WatchNextRepository {
+              fun loadItems(context: Context, limit: Int = 6): List<LocalWatchNextItem> {
+                  val items = mutableListOf<LocalWatchNextItem>()
+                  val projection = arrayOf(
+                      TvContractCompat.WatchNextPrograms.COLUMN_TITLE,
+                      TvContractCompat.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,
+                      TvContractCompat.WatchNextPrograms.COLUMN_DURATION_MILLIS,
+                      TvContractCompat.WatchNextPrograms.COLUMN_INTENT_URI
+                  )
+
+                  context.contentResolver.query(
+                      TvContractCompat.WatchNextPrograms.CONTENT_URI,
+                      projection,
+                      null,
+                      null,
+                      "${TvContractCompat.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS} DESC"
+                  )?.use { cursor ->
+                      while (cursor.moveToNext() && items.size < limit) {
+                          items.add(
+                              LocalWatchNextItem(
+                                  title = cursor.getString(0) ?: continue,
+                                  lastPositionMs = cursor.getInt(1),
+                                  durationMs = cursor.getInt(2).coerceAtLeast(1),
+                                  intentUri = cursor.getString(3) ?: continue
+                              )
+                          )
+                      }
+                  }
+                  return items
+              }
+          }
+          APEXTV_EOF
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
